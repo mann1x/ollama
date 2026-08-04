@@ -769,24 +769,25 @@ func (s *Server) GenerateHandler(c *gin.Context) {
 		}
 
 		if err := r.Completion(ctx, llm.CompletionRequest{
-			Prompt:             prompt,
-			Segments:           segments,
-			Media:              media,
-			Format:             req.Format,
-			Options:            opts,
-			Shift:              req.Shift == nil || *req.Shift,
-			Truncate:           req.Truncate == nil || *req.Truncate,
-			Logprobs:           req.Logprobs,
-			TopLogprobs:        req.TopLogprobs,
-			PreservedTokens:    preservedTokensForCompletion(builtinParser),
-			LeadingBOS:         leadingBOS,
-			ThinkingClose:      thinkingClose,
-			FormatFrames:       formatFrames,
-			ThinkBudget:        thinkBudget,
-			ThinkingStartTag:   thinkStartTag,
-			ThinkingEndTag:     thinkEndTag,
-			ThinkBudgetMessage: opts.ThinkBudgetMessage,
-			ThinkingTagsText:   thinkingTagsTextForCompletion(builtinParser, thinkStartTag),
+			Prompt:              prompt,
+			Segments:            segments,
+			Media:               media,
+			Format:              req.Format,
+			Options:             opts,
+			Shift:               req.Shift == nil || *req.Shift,
+			Truncate:            req.Truncate == nil || *req.Truncate,
+			Logprobs:            req.Logprobs,
+			TopLogprobs:         req.TopLogprobs,
+			PreservedTokens:     preservedTokensForCompletion(builtinParser),
+			LeadingBOS:          leadingBOS,
+			ThinkingClose:       thinkingClose,
+			FormatFrames:        formatFrames,
+			ThinkBudget:         thinkBudget,
+			ThinkingStartTag:    thinkStartTag,
+			ThinkingEndTag:      thinkEndTag,
+			ThinkBudgetMessage:  opts.ThinkBudgetMessage,
+			ThinkingTagsText:    thinkingTagsTextForCompletion(builtinParser, thinkStartTag),
+			ThinkBudgetResetTag: thinkBudgetResetTagForCompletion(builtinParser),
 		}, func(cr llm.CompletionResponse) {
 			if parserErr != nil {
 				return
@@ -3113,6 +3114,13 @@ func optionAsInt(value any) (int, bool) {
 	}
 }
 
+// thinkBudgetResetTagForCompletion reports the tag whose appearance forgives the
+// thinking spent so far, which is the tag a tool call opens with. Parsers that
+// do not name one leave the budget cumulative with nothing to forgive it.
+func thinkBudgetResetTagForCompletion(builtinParser parsers.Parser) string {
+	return parsers.ToolCallStartTagForParser(builtinParser)
+}
+
 func toolCallTagForCompletion(toolParser *tools.Parser) string {
 	if toolParser == nil {
 		return ""
@@ -3602,26 +3610,27 @@ func (s *Server) ChatHandler(c *gin.Context) {
 
 		thinkingClose, formatFrames := prepareStructuredOutput(builtinParser, thinkTagParser, req.Format, prompt)
 		err := r.Completion(ctx, llm.CompletionRequest{
-			Prompt:             prompt,
-			Segments:           segments,
-			Media:              media,
-			Format:             req.Format,
-			JSONDocument:       jsonDocument,
-			Options:            opts,
-			Shift:              req.Shift == nil || *req.Shift,
-			Truncate:           truncate,
-			Logprobs:           req.Logprobs,
-			TopLogprobs:        req.TopLogprobs,
-			PreservedTokens:    preservedTokensForCompletion(builtinParser),
-			ToolCallTag:        toolCallTagForCompletion(toolParser),
-			LeadingBOS:         leadingBOSForModel(m),
-			ThinkingClose:      thinkingClose,
-			FormatFrames:       formatFrames,
-			ThinkBudget:        thinkBudget,
-			ThinkingStartTag:   thinkStartTag,
-			ThinkingEndTag:     thinkEndTag,
-			ThinkBudgetMessage: opts.ThinkBudgetMessage,
-			ThinkingTagsText:   thinkingTagsTextForCompletion(builtinParser, thinkStartTag),
+			Prompt:              prompt,
+			Segments:            segments,
+			Media:               media,
+			Format:              req.Format,
+			JSONDocument:        jsonDocument,
+			Options:             opts,
+			Shift:               req.Shift == nil || *req.Shift,
+			Truncate:            truncate,
+			Logprobs:            req.Logprobs,
+			TopLogprobs:         req.TopLogprobs,
+			PreservedTokens:     preservedTokensForCompletion(builtinParser),
+			ToolCallTag:         toolCallTagForCompletion(toolParser),
+			LeadingBOS:          leadingBOSForModel(m),
+			ThinkingClose:       thinkingClose,
+			FormatFrames:        formatFrames,
+			ThinkBudget:         thinkBudget,
+			ThinkingStartTag:    thinkStartTag,
+			ThinkingEndTag:      thinkEndTag,
+			ThinkBudgetMessage:  opts.ThinkBudgetMessage,
+			ThinkingTagsText:    thinkingTagsTextForCompletion(builtinParser, thinkStartTag),
+			ThinkBudgetResetTag: thinkBudgetResetTagForCompletion(builtinParser),
 		}, func(r llm.CompletionResponse) {
 			if parserErr != nil {
 				return
