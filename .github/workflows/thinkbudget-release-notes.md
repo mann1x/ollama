@@ -2,6 +2,30 @@ Test build of the thinking-budget work — **not** an official Ollama release, a
 
 ## New in this build
 
+**Rebased onto Ollama `v0.40.21`** (was `v0.40.19`; `v0.40.20` is included).
+llama.cpp moves from `b12734` to `b12973`, so the runtime archives are
+rebuilt; the ones from `0.40.19-thinkbudget` do not match this build. MLX moves
+too (MLX-C does not), and the MLX archives are upstream's `v0.40.21` ones.
+Upstream adds Molmo 3 on the MLX runner, with grounding, and Qwen 4 on the MLX
+runner; builds llama-server for one more NVIDIA Blackwell architecture (sm120)
+on ARM64; lets `ollama show` list several licenses; and on the OpenAI endpoints
+ends a stream that fails midway with an error frame and `[DONE]`, and gives each
+response its own ID.
+
+**Gemma 4 tool calls that cannot be read still come back as text.** Upstream
+now parses Gemma 4 tool calls in one place and, when a call cannot be read,
+ends the response with an error naming the tool. This build keeps its own
+behaviour there: the unreadable call is returned as content, tags included, the
+turn ends normally, and the call does not run. Upstream's new repair for an
+object left open inside an array is included. A call the model closed itself
+but left without its final `}` is still repaired, as before; one cut off
+without a closing tag is not.
+
+Every other carried patch applies to the new base with the same changes it made
+before.
+
+## Also in this build, from 0.40.19-thinkbudget
+
 **Rebased onto Ollama `v0.40.19`** (was `v0.40.18`). llama.cpp moves from
 `b12651` to `b12734`, so the runtime archives are rebuilt; the ones from
 `0.40.18-thinkbudget` do not match this build. MLX and MLX-C stay at the same
