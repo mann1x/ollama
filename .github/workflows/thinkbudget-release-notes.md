@@ -2,6 +2,22 @@ Test build of the thinking-budget work — **not** an official Ollama release, a
 
 ## New in this build
 
+**Rebased onto Ollama `v0.40.22`** (was `v0.40.21`). llama.cpp moves from
+`b12973` to `b13085`, so the runtime archives are rebuilt; the ones from
+`0.40.21-thinkbudget` do not match this build. MLX and MLX-C move too, and the
+MLX archives are upstream's `v0.40.22` ones. Upstream adds DeepSeek V4.1 Flash
+on the MLX runner (Apple hardware, at least 300 GB of memory); pages inactive
+MLX conversations to disk and restores them later; makes the MLX runner honor
+stop sequences; reports a chat or generate stream that ends before done as
+interrupted; sets `ollama run`'s thinking levels from the model, so Qwen 4
+offers off, low, high and xhigh; and adds B300 (sm103) to the Windows CUDA
+build.
+
+Every carried patch applies to the new base with the same changes it made
+before, without a merge by hand.
+
+## Also in this build, from 0.40.21-thinkbudget
+
 **Rebased onto Ollama `v0.40.21`** (was `v0.40.19`; `v0.40.20` is included).
 llama.cpp moves from `b12734` to `b12973`, so the runtime archives are
 rebuilt; the ones from `0.40.19-thinkbudget` do not match this build. MLX moves
