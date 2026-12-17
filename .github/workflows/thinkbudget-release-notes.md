@@ -2,6 +2,34 @@ Test build of the thinking-budget work — **not** an official Ollama release, a
 
 ## New in this build
 
+**Rebased onto Ollama `v0.40.23`** (was `v0.40.22`). llama.cpp moves from
+`b13085` to `b13269`, so the runtime archives are rebuilt; the ones from
+`0.40.22-thinkbudget` do not match this build. MLX moves too (MLX-C does not),
+and the MLX archives are upstream's `v0.40.23` ones. Upstream adds GLM 5.3 and
+GLM 5.3 Flash, Nemotron 3.5 Decision 8B, Cloudflare Clef 2 and Inkling 2 Small
+on the MLX runner; supports Nemotron Bolt through the Gemma 4 path; aligns the
+DeepSeek V4.1 templates and thinking levels with the publisher's; on the
+OpenAI endpoints honors `max_completion_tokens` and accepts the `json_object`
+text format in responses; on the Anthropic endpoint reports `max_tokens` on a
+tool turn cut short by the limit; keeps tool calls that arrive alongside parsed
+text; and reports a llama-server stream that fails partway through.
+
+**The Anthropic endpoint takes both an effort and a budget.** Upstream now maps
+`output_config.effort` onto the model's thinking level when thinking is
+enabled. This build keeps `thinking.budget_tokens` as a token budget beside it:
+a request that sends both gets the level and the bound.
+
+**DeepSeek V4.1's parser names its thinking and tool-call tags.** Where the
+model runs on llama.cpp, a thinking budget set for it can now be enforced;
+before, the budget had no tags to arm on. Upstream runs it on the MLX runner,
+where these tags change nothing.
+
+A tool call cut off by the output limit is still dropped rather than handed
+over, now also when upstream returns it next to text. Every other carried patch
+applies to the new base with the same changes it made before.
+
+## Also in this build, from 0.40.22-thinkbudget
+
 **Rebased onto Ollama `v0.40.22`** (was `v0.40.21`). llama.cpp moves from
 `b12973` to `b13085`, so the runtime archives are rebuilt; the ones from
 `0.40.21-thinkbudget` do not match this build. MLX and MLX-C move too, and the
