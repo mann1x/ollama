@@ -2,6 +2,29 @@ Test build of the thinking-budget work — **not** an official Ollama release, a
 
 ## New in this build
 
+**Rebased onto Ollama `v0.40.24`** (was `v0.40.23`). llama.cpp moves from
+`b13269` to `b13448`, so the runtime archives are rebuilt; the ones from
+`0.40.23-thinkbudget` do not match this build. MLX and MLX-C do not move, and
+the MLX archives are upstream's `v0.40.24` ones. Upstream adds MXFP8 kernels
+for Qwen 4 and Qwen 3.8 Flash on the MLX runner; renders MolmoWeb 2's browser
+actions; on the OpenAI endpoints resolves a tool result's name from the call
+before it and keeps numeric constraints in Responses tool schemas; counts
+macOS swap-outs as memory pressure; and aborts a cloud response interrupted
+by a server panic.
+
+**A Qwen tool call the parser cannot read comes back as text, with tools or
+without.** Upstream now returns such a call as text when the request has no
+tools, and still fails the request when it has some. This build keeps returning
+it as text in both cases: failing midway through an agent's turn leaves the
+client nothing safe to retry. The text now keeps the whitespace
+around the call, as upstream's does. A call that only dropped a closing tag is
+still repaired into a call rather than returned.
+
+Every other carried patch applies to the new base with the same changes it
+made before.
+
+## Also in this build, from 0.40.23-thinkbudget
+
 **Rebased onto Ollama `v0.40.23`** (was `v0.40.22`). llama.cpp moves from
 `b13085` to `b13269`, so the runtime archives are rebuilt; the ones from
 `0.40.22-thinkbudget` do not match this build. MLX moves too (MLX-C does not),
