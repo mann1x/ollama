@@ -32,11 +32,12 @@
 ; by its Add/Remove Programs DisplayName and Publisher and replaced this series
 ; with stock Ollama once (2026-09-17). The install folder stays
 ; {localappdata}\Programs\Ollama. The job's smoke test checks the registry.
-#include "ollama.tb.iss"
-
-; Not set by ollama.iss, so it can be set here.
+; Not set by ollama.iss, so it can be set here. Before the include: ollama.iss
+; ends inside its [Code] section, where a ";" line is Pascal, not a comment.
 [Setup]
 UninstallDisplayName=Ollama think-budget
+
+#include "ollama.tb.iss"
 
 [Code]
 const
