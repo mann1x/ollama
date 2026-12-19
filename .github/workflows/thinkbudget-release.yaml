@@ -588,9 +588,13 @@ jobs:
   # sha256 the checksums job publishes, and on nothing else.
   windows-installer:
     needs: [build, reuse-runtimes, windows-runtime, windows-app]
+    # Not gated on the whole build matrix: its macOS leg is the one most often
+    # cancelled for want of a runner (run 50470188079: "not acquired by Runner
+    # ... capacity constraints"), and the installer needs none of it. The
+    # Windows binary it does need is checked for on the release below.
     if: >-
       always() && inputs.only == 'all'
-      && needs.build.result == 'success' && needs.windows-app.result == 'success'
+      && needs.build.result != 'skipped' && needs.windows-app.result == 'success'
       && (needs.windows-runtime.result == 'success' || needs.reuse-runtimes.result == 'success')
     runs-on: windows-latest
     defaults:
@@ -623,6 +627,9 @@ jobs:
           mkdir parts up && cd parts
           gh release download "${{ inputs.tag }}" --repo "${{ github.repository }}" \
             -p ollama-windows-amd64.exe -p ollama-app-windows-amd64.exe -p ollama-windows-amd64-runtime.zip
+          for f in ollama-windows-amd64.exe ollama-app-windows-amd64.exe ollama-windows-amd64-runtime.zip; do
+            [ -s "$f" ] || { echo "::error::$f is not on ${{ inputs.tag }}: its build failed"; exit 1; }
+          done
           cd ../up
           gh release download "$BASE" --repo ollama/ollama \
             -p ollama-windows-amd64.zip -p ollama-windows-amd64-rocm.zip -p ollama-windows-amd64-mlx.zip
@@ -745,6 +752,8 @@ jobs:
           # OllamaSetup.exe by name: globs are case-sensitive, and the tray's
           # updater refuses an installer with no line here.
           gh release download "${{ inputs.tag }}" --pattern 'ollama*' --pattern 'OllamaSetup.exe' --clobber
-          sha256sum ollama* OllamaSetup.exe > sha256sum.txt
+          # A release whose installer job failed still gets checksums for what
+          # it has; the missing installer is that job's failure, not this one.
+          sha256sum ollama* $(ls OllamaSetup.exe 2>/dev/null) > sha256sum.txt
           cat sha256sum.txt
           gh release upload "${{ inputs.tag }}" sha256sum.txt --clobber
