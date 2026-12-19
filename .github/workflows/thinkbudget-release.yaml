@@ -698,6 +698,21 @@ jobs:
         shell: pwsh
         working-directory: repo/app
         run: |
+          # ollama.iss with the fork's identity (see app/thinkbudget.iss). Each
+          # line must match exactly once: an upstream change to one of them
+          # stops the build rather than ship stock Ollama's identity.
+          $iss = Get-Content .\ollama.iss
+          $swap = [ordered]@{
+            'AppId={{44E83376-CE68-45EB-8FC1-393500EB558C}' = 'AppId={{7B4D1A62-9F30-4E55-A0C7-5E1C0DE17B01}'
+            '#define MyAppPublisher "Ollama"'              = '#define MyAppPublisher "mann1x"'
+            '#define MyAppURL "https://ollama.com/"'       = '#define MyAppURL "https://github.com/mann1x/ollama"'
+          }
+          foreach ($k in $swap.Keys) {
+            $n = @($iss | Where-Object { $_.Trim() -ceq $k }).Count
+            if ($n -ne 1) { throw "ollama.iss has $n lines '$k', expected 1" }
+            $iss = $iss | ForEach-Object { if ($_.Trim() -ceq $k) { $swap[$k] } else { $_ } }
+          }
+          $iss | Set-Content -Encoding utf8BOM .\ollama.tb.iss
           & $env:ISCC /DARCH=amd64 .\thinkbudget.iss
           if ($LASTEXITCODE) { throw "ISCC failed" }
           $setup = Get-Item ..\dist\OllamaSetup.exe
