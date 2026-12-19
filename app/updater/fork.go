@@ -18,12 +18,9 @@ import (
 
 // The release asset that carries an installer for this platform.
 //
-// A release without one is not an update this app can apply, and saying so is
-// the point: the thinking-budget builds ship a binary and the base runtime,
-// not an installer, so today every check ends here. That is the intended
-// resting state rather than a failure -- it is what "do not replace yourself"
-// looks like from inside the updater -- and the day a release does carry an
-// installer, the check starts working without another change.
+// A release without one is not an update this app can apply. The
+// thinking-budget release job builds OllamaSetup.exe for Windows; nothing
+// builds Ollama-darwin.zip, so on macOS every check still ends here.
 func installerAssetName() string {
 	switch runtime.GOOS {
 	case "windows":
@@ -57,8 +54,19 @@ type forkRelease struct {
 func isNewerVersion(candidate, current string) bool {
 	fields := func(v string) []int {
 		v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+		// A respin of the same base is "0.40.17-1-thinkbudget": the number
+		// between the version and the series name orders it after
+		// "0.40.17-thinkbudget", as a fourth field. Anything else after the
+		// first "-" or "+" is the series name and is not compared.
+		respin := ""
 		if i := strings.IndexAny(v, "-+"); i >= 0 {
+			rest := v[i+1:]
 			v = v[:i]
+			if j := strings.IndexAny(rest, "-+"); j > 0 {
+				if _, err := strconv.Atoi(rest[:j]); err == nil {
+					respin = rest[:j]
+				}
+			}
 		}
 		var out []int
 		for _, f := range strings.Split(v, ".") {
@@ -66,6 +74,13 @@ func isNewerVersion(candidate, current string) bool {
 			if err != nil {
 				return out
 			}
+			out = append(out, n)
+		}
+		if respin != "" {
+			for len(out) < 3 {
+				out = append(out, 0)
+			}
+			n, _ := strconv.Atoi(respin)
 			out = append(out, n)
 		}
 		return out
@@ -101,38 +116,39 @@ func parseForkListing(body []byte) ([]forkRelease, error) {
 	return releases, nil
 }
 
-func pickForkRelease(body []byte) (bool, UpdateResponse) {
+func pickForkRelease(body []byte) (*forkRelease, UpdateResponse) {
 	var none UpdateResponse
 	releases, err := parseForkListing(body)
 	if err != nil {
 		slog.Warn("malformed response checking for update", "error", err)
-		return false, none
+		return nil, none
 	}
 	asset := installerAssetName()
 	if asset == "" {
 		slog.Debug("no installer asset is defined for this platform", "os", runtime.GOOS)
-		return false, none
+		return nil, none
 	}
-	for _, rel := range releases {
+	for i := range releases {
+		rel := &releases[i]
 		if rel.Draft {
 			continue
 		}
 		if !isNewerVersion(rel.TagName, version.Version) {
 			slog.Debug("no update available", "latest", rel.TagName, "running", version.Version)
-			return false, none
+			return nil, none
 		}
 		for _, a := range rel.Assets {
 			if a.Name == asset {
-				return true, UpdateResponse{UpdateURL: a.URL, UpdateVersion: rel.TagName}
+				return rel, UpdateResponse{UpdateURL: a.URL, UpdateVersion: rel.TagName}
 			}
 		}
 		// A newer release with nothing this platform can install. Saying so
 		// once is worth more than walking back through older ones that, by
 		// the ordering above, this build would not take either.
 		slog.Info("newer release carries no installer for this platform", "release", rel.TagName, "want", asset)
-		return false, none
+		return nil, none
 	}
-	return false, none
+	return nil, none
 }
 
 // Whether a newer release of this build's own series is available.
@@ -170,8 +186,24 @@ func checkForUpdateFromFork(ctx context.Context) (bool, UpdateResponse) {
 	var found bool
 	var updateResp UpdateResponse
 	if len(strings.TrimLeft(string(body), " \t\r\n")) > 0 && strings.TrimLeft(string(body), " \t\r\n")[0] == '[' {
-		found, updateResp = pickForkRelease(body)
+		rel, resp := pickForkRelease(body)
+		if rel == nil {
+			return false, none
+		}
+		// The installer is unsigned, so its integrity is the sha256 its own
+		// release publishes. No checksum, no update: refusing costs an update
+		// that could have been had, taking it costs the only guarantee there is.
+		digest, err := fetchForkDigest(ctx, rel, installerAssetName())
+		if err != nil {
+			slog.Warn("refusing an update with no published checksum", "release", rel.TagName, "error", err)
+			return false, none
+		}
+		setExpectedDigest(installerAssetName(), digest)
+		found, updateResp = true, resp
 	} else {
+		// An update service's answer names no checksum. Its installer keeps
+		// upstream's requirement of a valid signature.
+		setExpectedDigest("", "")
 		if err := json.Unmarshal(body, &updateResp); err != nil {
 			slog.Warn("malformed response checking for update", "error", err)
 			return false, none

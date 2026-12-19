@@ -173,6 +173,14 @@ func (u *Updater) DownloadNewRelease(ctx context.Context, updateResp UpdateRespo
 	}
 	slog.Info("new update downloaded " + stageFilename)
 
+	// The fork's installer is checked against the sha256 its release
+	// published before anything looks for a signature it does not have.
+	// See fork_digest.go.
+	if err := verifyStagedDigest(stageFilename); err != nil {
+		_ = os.Remove(stageFilename)
+		return fmt.Errorf("%s - %w", resp.Request.URL.String(), err)
+	}
+
 	if err := VerifyDownload(); err != nil {
 		_ = os.Remove(stageFilename)
 		return fmt.Errorf("%s - %s", resp.Request.URL.String(), err)

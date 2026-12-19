@@ -576,8 +576,161 @@ jobs:
           sha256sum "$bin" "$rt"
           gh release upload "${{ inputs.tag }}" "$bin" "$rt" $CLOBBER
 
+  # OllamaSetup.exe, so the tray's updater can apply a release by itself
+  # (app/updater/fork.go offers only a release carrying one). It installs what
+  # the deploy scripts assemble by hand: upstream's lib\ollama at the base tag
+  # for the GPU backends, ROCm included, our llama runtime over it, our
+  # ollama.exe and tray app. MLX is not inside -- it does not fit under
+  # GitHub's 2 GiB asset limit -- and is fetched at install from this
+  # release's ollama-windows-amd64-mlx.zip, which this job puts on the release
+  # (upstream's bytes) when it is not there yet. app/thinkbudget.iss has the
+  # measurements. The installer is unsigned: the updater accepts it on the
+  # sha256 the checksums job publishes, and on nothing else.
+  windows-installer:
+    needs: [build, reuse-runtimes, windows-runtime, windows-app]
+    if: >-
+      always() && inputs.only == 'all'
+      && needs.build.result == 'success' && needs.windows-app.result == 'success'
+      && (needs.windows-runtime.result == 'success' || needs.reuse-runtimes.result == 'success')
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: clone
+        run: git clone --depth 1 --branch "${{ inputs.ref }}" "https://github.com/${{ github.repository }}" repo && git -C repo log -1 --format="building %H (%s)"
+      # The upstream tag this release is built on: the version's leading
+      # x.y.z, "0.40.17-1-thinkbudget" included. PATCHES.json names it too on
+      # think-budget, and the two must agree.
+      - name: the base and the package version
+        working-directory: repo
+        run: |
+          set -euo pipefail
+          v="${{ inputs.version }}"
+          base="v$(echo "$v" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/')"
+          if [ -f PATCHES.json ]; then
+            pbase=$(python -c "import json; print(json.load(open('PATCHES.json')).get('base',''))")
+            [ -z "$pbase" ] || [ "$pbase" = "$base" ] || { echo "::error::version $v says base $base, PATCHES.json says $pbase"; exit 1; }
+          fi
+          # Inno's VersionInfoVersion takes digits only: a respin is a 4th field.
+          pkg=$(echo "$v" | sed -E 's/^([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)-.*/\1.\2/; s/^([0-9]+\.[0-9]+\.[0-9]+)([^.0-9].*)?$/\1/')
+          echo "BASE=$base" >> "$GITHUB_ENV"
+          echo "PKG_VERSION=$pkg" >> "$GITHUB_ENV"
+          echo "base $base, package version $pkg"
+      - name: download the parts
+        run: |
+          set -euo pipefail
+          mkdir parts up && cd parts
+          gh release download "${{ inputs.tag }}" --repo "${{ github.repository }}" \
+            -p ollama-windows-amd64.exe -p ollama-app-windows-amd64.exe -p ollama-windows-amd64-runtime.zip
+          cd ../up
+          gh release download "$BASE" --repo ollama/ollama \
+            -p ollama-windows-amd64.zip -p ollama-windows-amd64-rocm.zip -p ollama-windows-amd64-mlx.zip
+          gh release view "$BASE" --repo ollama/ollama --json assets \
+            -q '.assets[] | select(.name|test("^ollama-windows-amd64(-rocm|-mlx)?\\.zip$")) | (.digest|sub("^sha256:";""))+"  "+.name' > digests.txt
+          [ "$(wc -l < digests.txt)" = 3 ] || { cat digests.txt; echo "::error::upstream $BASE does not publish digests for all three zips"; exit 1; }
+          sha256sum -c digests.txt
+      # The installer downloads MLX from this release, so it has to be here
+      # before the installer is built and smoke-tested. An asset already on
+      # the release is kept as it is (people pin it): its own digest goes into
+      # the installer.
+      - name: MLX on the release
+        run: |
+          set -euo pipefail
+          name=ollama-windows-amd64-mlx.zip
+          have=$(gh release view "${{ inputs.tag }}" --repo "${{ github.repository }}" --json assets -q ".assets[] | select(.name==\"$name\") | .digest" || true)
+          if [ -z "$have" ]; then
+            gh release upload "${{ inputs.tag }}" --repo "${{ github.repository }}" "up/$name"
+            sha=$(sha256sum "up/$name" | cut -d' ' -f1)
+            echo "uploaded upstream $BASE's $name ($sha)"
+          else
+            sha=${have#sha256:}
+            echo "$name already on the release ($sha)"
+          fi
+          echo "MLX_SHA256=$sha" >> "$GITHUB_ENV"
+          echo "MLX_URL=https://github.com/${{ github.repository }}/releases/download/${{ inputs.tag }}/$name" >> "$GITHUB_ENV"
+      - name: assemble dist
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dist = Join-Path $PWD 'repo\dist'
+          $amd = Join-Path $dist 'windows-amd64'
+          New-Item -ItemType Directory -Force $amd | Out-Null
+          foreach ($z in 'ollama-windows-amd64.zip', 'ollama-windows-amd64-rocm.zip') {
+            & 7z x -y -bso0 "-o$amd" (Join-Path 'up' $z); if ($LASTEXITCODE) { throw "7z $z" }
+          }
+          $lib = Join-Path $amd 'lib\ollama'
+          $rt = Join-Path $PWD 'rt'
+          & 7z x -y -bso0 "-o$rt" 'parts\ollama-windows-amd64-runtime.zip'; if ($LASTEXITCODE) { throw "7z runtime" }
+          Copy-Item (Join-Path $rt '*') $lib -Recurse -Force
+          foreach ($f in Get-ChildItem $rt -File) {
+            if ((Get-FileHash $f.FullName).Hash -ne (Get-FileHash (Join-Path $lib $f.Name)).Hash) { throw "runtime overlay lost on $($f.Name)" }
+          }
+          Copy-Item 'parts\ollama-windows-amd64.exe' (Join-Path $amd 'ollama.exe') -Force
+          Copy-Item 'parts\ollama-app-windows-amd64.exe' (Join-Path $dist 'windows-ollama-app-amd64.exe') -Force
+          if (Get-ChildItem $lib -Directory -Filter 'mlx_*') { throw "upstream's zip carries mlx_*: the installer would ship it twice" }
+          "lib\ollama: " + ((Get-ChildItem $lib -Directory).Name -join ', ')
+          "{0:N0} MB uncompressed" -f ((Get-ChildItem $dist -Recurse -File | Measure-Object Length -Sum).Sum / 1MB)
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = Get-ChildItem 'C:\Program Files*\Inno Setup*\ISCC.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = Get-ChildItem 'C:\Program Files*\Inno Setup*\ISCC.exe' | Select-Object -First 1
+          }
+          # DownloadTemporaryFile, which fetches MLX, is Inno Setup 6.1.
+          $v = (Get-Item $iscc.FullName).VersionInfo.ProductVersion
+          "ISCC $v at $($iscc.FullName)"
+          if ([version]($v -replace '[^0-9.].*$','') -lt [version]'6.1') { throw "Inno Setup $v is older than 6.1" }
+          "ISCC=$($iscc.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: build the installer
+        shell: pwsh
+        working-directory: repo/app
+        run: |
+          & $env:ISCC /DARCH=amd64 .\thinkbudget.iss
+          if ($LASTEXITCODE) { throw "ISCC failed" }
+          $setup = Get-Item ..\dist\OllamaSetup.exe
+          "{0:N0} MiB" -f ($setup.Length / 1MB)
+          # GitHub refuses a release asset of 2 GiB or more; say so here and
+          # not after an upload that fails half-way.
+          if ($setup.Length -ge 2GB) { throw "OllamaSetup.exe is $($setup.Length) bytes, over GitHub's 2 GiB asset limit" }
+      # Install it on the runner as the updater would (/SILENT, plus no
+      # dialogs), and check what landed: our binaries, our runtime and MLX
+      # fetched from the release by the sha256 compiled in.
+      - name: smoke test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $log = Join-Path $PWD 'setup.log'
+          $p = Start-Process 'repo\dist\OllamaSetup.exe' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=$log" -Wait -PassThru
+          Get-Content $log | Select-String 'MLX:' | ForEach-Object { $_.Line }
+          if ($p.ExitCode) { Get-Content $log -Tail 40; throw "installer exit $($p.ExitCode)" }
+          Get-Process -Name 'ollama app','ollama' -ErrorAction SilentlyContinue | Stop-Process -Force
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\Ollama'
+          $pairs = @{ 'ollama.exe' = 'parts\ollama-windows-amd64.exe'; 'ollama app.exe' = 'parts\ollama-app-windows-amd64.exe' }
+          foreach ($k in $pairs.Keys) {
+            if ((Get-FileHash (Join-Path $app $k)).Hash -ne (Get-FileHash $pairs[$k]).Hash) { throw "installed $k is not this release's" }
+          }
+          foreach ($f in Get-ChildItem rt -File) {
+            if ((Get-FileHash $f.FullName).Hash -ne (Get-FileHash (Join-Path $app "lib\ollama\$($f.Name)")).Hash) { throw "installed runtime $($f.Name) is not this release's" }
+          }
+          if (-not (Test-Path (Join-Path $app 'lib\ollama\mlx_cuda_v13'))) { throw "MLX was not installed" }
+          # The fork's Add/Remove Programs identity, never stock Ollama's: the
+          # Store matches stock's and replaces the install (app/thinkbudget.iss).
+          $arp = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+          if (Test-Path "$arp\{44E83376-CE68-45EB-8FC1-393500EB558C}_is1") { throw "the installer registered stock Ollama's ARP entry" }
+          $ours = Get-ItemProperty "$arp\{7B4D1A62-9F30-4E55-A0C7-5E1C0DE17B01}_is1"
+          "ARP: $($ours.DisplayName) / $($ours.Publisher) / $($ours.DisplayVersion)"
+          if ($ours.DisplayName -ne 'Ollama think-budget' -or $ours.Publisher -ne 'mann1x') { throw "ARP identity is '$($ours.DisplayName)' / '$($ours.Publisher)'" }
+          $ver = & (Join-Path $app 'ollama.exe') --version 2>&1 | Out-String
+          $ver
+          if ($ver -notmatch [regex]::Escape('${{ inputs.version }}')) { throw "installed ollama.exe does not report ${{ inputs.version }}" }
+      - name: attach to the release
+        run: gh release upload "${{ inputs.tag }}" --repo "${{ github.repository }}" repo/dist/OllamaSetup.exe $CLOBBER
+
   checksums:
-    needs: [build, reuse-runtimes, windows-runtime, linux-runtime, linux-arm64, windows-app]
+    needs: [build, reuse-runtimes, windows-runtime, linux-runtime, linux-arm64, windows-app, windows-installer]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -589,7 +742,9 @@ jobs:
           mkdir -p dist && cd dist
           # 'ollama*', not 'ollama-*': the tray app is "ollama app.exe", with a
           # space and no hyphen, and a hyphenated glob leaves it unchecksummed.
-          gh release download "${{ inputs.tag }}" --pattern 'ollama*' --clobber
-          sha256sum ollama* > sha256sum.txt
+          # OllamaSetup.exe by name: globs are case-sensitive, and the tray's
+          # updater refuses an installer with no line here.
+          gh release download "${{ inputs.tag }}" --pattern 'ollama*' --pattern 'OllamaSetup.exe' --clobber
+          sha256sum ollama* OllamaSetup.exe > sha256sum.txt
           cat sha256sum.txt
           gh release upload "${{ inputs.tag }}" sha256sum.txt --clobber

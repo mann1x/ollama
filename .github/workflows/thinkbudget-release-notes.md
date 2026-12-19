@@ -2,6 +2,16 @@ Test build of the thinking-budget work — **not** an official Ollama release, a
 
 ## New in this build
 
+**Windows: `OllamaSetup.exe`, and the tray updates itself.** Every release of
+this series carries an installer from now on. The tray's updater checks this
+fork's releases and, with auto-update on, downloads the newer installer,
+checks it against the release's published sha256 (it is unsigned, so the
+signature check upstream relies on would reject it), and applies it at the
+next restart. Until now it found each new release and declined it for having
+no installer. MLX is fetched at install; see Known limits.
+
+## Also in this build, from 0.40.24-thinkbudget
+
 **Rebased onto Ollama `v0.40.24`** (was `v0.40.23`). llama.cpp moves from
 `b13269` to `b13448`, so the runtime archives are rebuilt; the ones from
 `0.40.23-thinkbudget` do not match this build. MLX and MLX-C do not move, and
@@ -449,8 +459,16 @@ worth running on its own (`-IdentityOnly`) even if you do not take this build.
 `ollama app.exe` here is **unsigned**, so Windows SmartScreen will warn the
 first time you run it. It is attached as **`ollama-app-windows-amd64.exe`** and
 must be renamed to **`ollama app.exe`** when you copy it in — GitHub rewrites
-spaces in asset names. This release contains no installer; copy the files over
-an existing install.
+spaces in asset names.
+
+**`OllamaSetup.exe`** installs this build in place of a stock install, under the
+`Ollama think-budget` identity the Store cannot match, and is what the tray's
+updater applies on its own from now on. It is **unsigned**: the updater accepts
+it on the sha256 in this release's `sha256sum.txt` and nothing else. It does not
+carry MLX, which would put it over GitHub's 2 GiB asset limit; it downloads this
+release's `ollama-windows-amd64-mlx.zip` while installing, checked against a
+sha256 compiled in, and installs without MLX if that download fails (the setup
+log says why).
 
 On **macOS** only the binary and runtime are shipped; the stock app is
 unchanged and will still replace this build.

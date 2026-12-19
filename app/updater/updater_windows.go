@@ -215,6 +215,19 @@ func verifyDownload() error {
 	}
 	slog.Debug("verifying update", "bundle", bundle)
 
+	// A bundle verified against its release's published sha256 at download
+	// (fork_digest.go) is accepted on that, signed or not: the fork has no
+	// certificate. Any other bundle keeps upstream's requirement of a valid
+	// signature.
+	switch err := stagedDigestMatches(bundle); {
+	case err == nil:
+		if sigErr := verifyWindowsInstallerSignature(bundle); sigErr != nil {
+			slog.Info("update is unsigned; accepted on its published checksum", "bundle", bundle, "detail", sigErr)
+		}
+		return nil
+	case !errors.Is(err, errNoPublishedDigest):
+		return fmt.Errorf("checksum verification failed: %w", err)
+	}
 	if err := verifyWindowsInstallerSignature(bundle); err != nil {
 		return fmt.Errorf("signature verification failed: %w", err)
 	}
