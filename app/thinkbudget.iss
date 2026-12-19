@@ -23,21 +23,19 @@
   #error MLX_URL and MLX_SHA256 must be set
 #endif
 
-#include "ollama.iss"
+; ollama.tb.iss is ollama.iss with the fork's identity in place of stock
+; Ollama's: the AppId that scripts/thinkbudget-install.ps1 claims, publisher
+; mann1x, the fork's URLs. The release job writes it just before compiling and
+; fails unless each of those lines matched exactly once. Inno Setup refuses a
+; [Setup] directive given twice, so the identity cannot be overridden here.
+; Why it matters: the Microsoft Store, through winget, correlates an install
+; by its Add/Remove Programs DisplayName and Publisher and replaced this series
+; with stock Ollama once (2026-09-17). The install folder stays
+; {localappdata}\Programs\Ollama. The job's smoke test checks the registry.
+#include "ollama.tb.iss"
 
-; The identity scripts/thinkbudget-install.ps1 claims, and not stock Ollama's.
-; The Microsoft Store, through winget, correlates an install by its
-; Add/Remove Programs DisplayName and Publisher and replaced this series with
-; stock Ollama once (2026-09-17); an installer reusing upstream's AppId and
-; "Ollama" publisher would hand it that entry back. The install folder stays
-; {localappdata}\Programs\Ollama. These come after ollama.iss so they replace
-; its values; the release job's smoke test checks the registry for it.
+; Not set by ollama.iss, so it can be set here.
 [Setup]
-AppId={{7B4D1A62-9F30-4E55-A0C7-5E1C0DE17B01}
-AppPublisher=mann1x
-AppPublisherURL=https://github.com/mann1x/ollama
-AppSupportURL=https://github.com/mann1x/ollama
-AppUpdatesURL=https://github.com/mann1x/ollama/releases
 UninstallDisplayName=Ollama think-budget
 
 [Code]
