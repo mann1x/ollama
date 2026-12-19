@@ -728,7 +728,13 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $log = Join-Path $PWD 'setup.log'
-          $p = Start-Process 'repo\dist\OllamaSetup.exe' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=$log" -Wait -PassThru
+          # Not Start-Process -Wait: that waits for the whole process tree, and
+          # ollama.iss's [Run] starts the tray app after a silent install too
+          # (postinstall, no skipifsilent), which never exits. Wait for the
+          # installer alone. Reading Handle first keeps ExitCode readable.
+          $p = Start-Process 'repo\dist\OllamaSetup.exe' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=$log" -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(30 * 60 * 1000)) { if (Test-Path $log) { Get-Content $log -Tail 40 }; throw "installer still running after 30 minutes" }
           Get-Content $log | Select-String 'MLX:' | ForEach-Object { $_.Line }
           if ($p.ExitCode) { Get-Content $log -Tail 40; throw "installer exit $($p.ExitCode)" }
           Get-Process -Name 'ollama app','ollama' -ErrorAction SilentlyContinue | Stop-Process -Force
