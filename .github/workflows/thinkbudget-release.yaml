@@ -686,10 +686,13 @@ jobs:
             choco install innosetup -y --no-progress
             $iscc = Get-ChildItem 'C:\Program Files*\Inno Setup*\ISCC.exe' | Select-Object -First 1
           }
-          # DownloadTemporaryFile, which fetches MLX, is Inno Setup 6.1.
-          $v = (Get-Item $iscc.FullName).VersionInfo.ProductVersion
-          "ISCC $v at $($iscc.FullName)"
-          if ([version]($v -replace '[^0-9.].*$','') -lt [version]'6.1') { throw "Inno Setup $v is older than 6.1" }
+          # DownloadTemporaryFile, which fetches MLX, is Inno Setup 6.1; an
+          # older 6.x fails the compile on it by name. ISCC.exe carries no
+          # version resource (it reads 0.0.0.0), so the folder says the major
+          # and the compiler's banner goes in the log.
+          "ISCC at $($iscc.FullName)"
+          & $iscc.FullName '/?' 2>&1 | Select-Object -First 2
+          if ($iscc.DirectoryName -notmatch 'Inno Setup (6|[7-9])$') { throw "not Inno Setup 6 or later: $($iscc.DirectoryName)" }
           "ISCC=$($iscc.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: build the installer
         shell: pwsh
