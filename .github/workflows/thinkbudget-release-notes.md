@@ -2,6 +2,31 @@ Test build of the thinking-budget work — **not** an official Ollama release, a
 
 ## New in this build
 
+**Rebased onto Ollama `v0.40.25`** (was `v0.40.24`). llama.cpp moves from
+`b13448` to `b13494`, so the runtime archives are rebuilt; the ones from
+`0.40.24-thinkbudget` and `0.40.24-1-thinkbudget` do not match this build. MLX
+and MLX-C do not move, and the MLX archives are upstream's `v0.40.25` ones.
+Upstream adds NemoChonk (Mistral 5) and Muse Glimmer 1.5 on the MLX runner;
+drafts the next speculative block on the MLX runner while the current one is
+verified; tokenizes message text that spells a control token (such as a
+literal `<|im_end|>` typed by a user) as text rather than as the token, on
+both runners; and skips opening a browser for `ollama signin` on a headless
+Linux machine. llama.cpp `b13494` lets llama-server pause and recompute a
+request when the unified KV cache is full instead of failing it, and adds
+Glimmer 1.5 vision and video.
+
+**The thinking budget is not armed for NemoChonk.** It thinks inside
+`[THINK]`…`[/THINK]`, and upstream's new parser for it names no tags, so a
+`think_budget` set for it is not enforced. Upstream runs it on the MLX runner,
+which ignores the budget anyway.
+
+Every carried patch applies to the new base with the same changes it made
+before. The thinking budget needed a merge by hand where upstream added the
+control-token segments to the same completion requests the budget's fields
+go into: both are passed.
+
+## Also in this build, from 0.40.24-1-thinkbudget
+
 **Windows: `OllamaSetup.exe`, and the tray updates itself.** Every release of
 this series carries an installer from now on. The tray's updater checks this
 fork's releases and, with auto-update on, downloads the newer installer,
