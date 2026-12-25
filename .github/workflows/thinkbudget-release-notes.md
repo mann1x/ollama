@@ -2,6 +2,29 @@ Test build of the thinking-budget work — **not** an official Ollama release, a
 
 ## New in this build
 
+**Rebased onto Ollama `v0.40.26`** (was `v0.40.25`). llama.cpp moves from
+`b13494` to `b13665`, so the runtime archives are rebuilt; the ones from
+`0.40.25-thinkbudget` do not match this build. MLX and MLX-C do not move, and
+the MLX archives are upstream's `v0.40.26` ones. Upstream adds a native agent
+to `ollama run`, with tools behind permission prompts, and saves and loads
+chats as JSON in `ollama run -x`; rewrites Muse Glimmer's tool
+calling, and on a response cut off by the token limit leaves out a Glimmer
+call it had not finished reading; accepts blank tool call arguments on the
+OpenAI endpoints and buffers streamed Responses API text and reasoning per
+item; refuses to start the MLX runner on a CUDA build with no visible GPU;
+and on macOS links CoreGraphics so GGUF models load on macOS 14 and fixes
+the installer's app launch path. llama.cpp `b13665` adds the `quark`
+architecture, and upstream now patches llama.cpp to turn off a Vulkan flash
+attention tuning that more than halves prompt speed on RDNA2 cards with
+AMD's Windows driver.
+
+Every carried patch applies to the new base with the same changes it made
+before. A tool call the model did not finish writing before the token limit
+is still dropped for every parser, as before; upstream's new cut-off
+handling covers only Glimmer.
+
+## Also in this build, from 0.40.25-thinkbudget
+
 **Rebased onto Ollama `v0.40.25`** (was `v0.40.24`). llama.cpp moves from
 `b13448` to `b13494`, so the runtime archives are rebuilt; the ones from
 `0.40.24-thinkbudget` and `0.40.24-1-thinkbudget` do not match this build. MLX
