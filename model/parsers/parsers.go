@@ -28,15 +28,6 @@ type Parser interface {
 	HasThinkingSupport() bool
 }
 
-// CutOffParser is a Parser that needs to know if the token limit ended the
-// response. What it has by then can look like a whole tool call.
-type CutOffParser interface {
-	Parser
-	// CutOff is called before the last Add, which then leaves out an unfinished
-	// call instead of returning an error for it.
-	CutOff()
-}
-
 // ThinkingTagger is implemented by parsers that delimit thinking with literal
 // tags. The tags let a runner cap how many tokens are spent inside a thinking
 // block and force the block closed once the budget is exhausted.
@@ -79,6 +70,39 @@ func ThinkingTagsAreTextForParser(p Parser) bool {
 	}
 	t, ok := p.(ThinkingTagsAsText)
 	return ok && t.ThinkingTagsAreText()
+}
+
+// ToolCallTagger is implemented by parsers that delimit tool calls with literal
+// tags. A runner spending a thinking budget across a whole response uses the
+// opening tag to tell circling apart from progress: thinking that led to a tool
+// call is work, and should not count against the thinking that follows it.
+type ToolCallTagger interface {
+	// ToolCallTags returns the opening and closing delimiters of a tool call,
+	// or empty strings when the parser has no such tags.
+	ToolCallTags() (start, end string)
+}
+
+// ToolCallStartTagForParser returns the tag a parser's tool calls open with, if
+// it exposes one.
+func ToolCallStartTagForParser(p Parser) string {
+	if p == nil || !p.HasToolSupport() {
+		return ""
+	}
+	tagger, ok := p.(ToolCallTagger)
+	if !ok {
+		return ""
+	}
+	start, _ := tagger.ToolCallTags()
+	return start
+}
+
+// CutOffParser is a Parser that needs to know if the token limit ended the
+// response. What it has by then can look like a whole tool call.
+type CutOffParser interface {
+	Parser
+	// CutOff is called before the last Add, which then leaves out an unfinished
+	// call instead of returning an error for it.
+	CutOff()
 }
 
 type ParserConstructor func() Parser
